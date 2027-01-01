@@ -289,7 +289,9 @@ export function ProjectFormBody({
           });
 
         if (uploadError) {
-          setErrorMsg(`File upload failed: ${uploadError.message}`);
+          setErrorMsg(
+            "Could not upload the file. Check the file type and size, then try again."
+          );
           return;
         }
       }

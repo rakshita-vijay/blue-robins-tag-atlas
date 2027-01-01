@@ -9,8 +9,11 @@ export function getGeminiModel() {
     throw new Error("GEMINI_API_KEY is not set");
   }
   const genAI = new GoogleGenerativeAI(apiKey);
-  return genAI.getGenerativeModel({
-    model: "gemini-3.5-flash",
-    generationConfig: { responseMimeType: "application/json" },
-  });
+  return genAI.getGenerativeModel(
+    {
+      model: "gemini-3.5-flash",
+      generationConfig: { responseMimeType: "application/json" },
+    },
+    { timeout: 300_000 }
+  );
 }

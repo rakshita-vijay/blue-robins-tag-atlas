@@ -19,31 +19,37 @@ export default function LoginPage() {
     setStatus("loading");
     setErrorMsg("");
 
-    const supabase = createClient();
+    try {
+      const supabase = createClient();
 
-    if (mode === "signup") {
-      const { data, error } = await supabase.auth.signUp({ email, password });
+      if (mode === "signup") {
+        const { data, error } = await supabase.auth.signUp({ email, password });
 
-      if (error) {
-        setErrorMsg(error.message);
-        setStatus("error");
-        return;
+        if (error) {
+          setErrorMsg("We couldn't create the account. Check your details and try again.");
+          setStatus("error");
+          return;
+        }
+
+        if (!data.session) {
+          setStatus("check-email");
+          return;
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+
+        if (error) {
+          setErrorMsg("Sign-in failed. Check your details and try again.");
+          setStatus("error");
+          return;
+        }
       }
-
-      if (!data.session) {
-        setStatus("check-email");
-        return;
-      }
-
-      router.push("/");
-      router.refresh();
-      return;
-    }
-
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-
-    if (error) {
-      setErrorMsg(error.message);
+    } catch {
+      setErrorMsg(
+        mode === "signup"
+          ? "We couldn't create the account. Check your details and try again."
+          : "Sign-in failed. Check your details and try again."
+      );
       setStatus("error");
       return;
     }

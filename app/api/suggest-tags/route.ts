@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     model = getGeminiModel();
   } catch {
     return NextResponse.json(
-      { error: "AI tag suggestions aren't configured (missing GEMINI_API_KEY)." },
+      { error: "AI tagging is temporarily unavailable. Please try again later." },
       { status: 503 }
     );
   }
