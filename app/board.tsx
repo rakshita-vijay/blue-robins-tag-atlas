@@ -616,7 +616,7 @@ export default function Board({
             </>
           ) : (
             <div className="emptyDetail">
-              <p className="muted">Choose a project, or click tags to find a match.</p>
+              <p className="muted">Choose a project, or click tags to find a match!</p>
             </div>
           )}
         </section>
