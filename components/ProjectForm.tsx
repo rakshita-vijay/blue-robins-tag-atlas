@@ -80,6 +80,7 @@ export function ProjectFormBody({
   const [file, setFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState<string | null>(project?.file_name ?? null);
   const [fileParseNote, setFileParseNote] = useState<string | null>(null);
+  const [fileInputError, setFileInputError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -132,19 +133,20 @@ export function ProjectFormBody({
       selected.name.toLowerCase().endsWith(ext)
     );
     if (!isAllowed) {
-      setErrorMsg("Only .md and .txt files are supported.");
+      setFileInputError("Only .md and .txt files are supported.");
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
     if (selected.size > MAX_PROJECT_FILE_BYTES) {
-      setErrorMsg(
+      setFileInputError(
         `Files must be no larger than ${Math.floor(MAX_PROJECT_FILE_BYTES / (1024 * 1024))} MiB.`
       );
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
+    setFileInputError(null);
     setErrorMsg(null);
 
     const reader = new FileReader();
@@ -186,6 +188,7 @@ export function ProjectFormBody({
     setFile(null);
     setFileName(project?.file_name ?? null);
     setFileParseNote(null);
+    setFileInputError(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -369,6 +372,9 @@ export function ProjectFormBody({
             )}
           </div>
 
+          {fileInputError ? (
+            <p className="errorMsg small">{fileInputError}</p>
+          ) : null}
           {fileParseNote ? <p className="muted small">{fileParseNote}</p> : null}
           {!file && isLegacyOnly ? (
             <p className="muted small">
