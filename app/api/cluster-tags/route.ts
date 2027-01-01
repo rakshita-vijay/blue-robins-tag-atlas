@@ -1,21 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getGeminiModel } from "@/lib/gemini";
+import {
+  MAX_JSON_BODY_BYTES,
+  readJsonBody,
+  validateClusterTagsInput,
+} from "@/lib/input-validation";
 
 // POST { tags } -> groups of existing tags that likely mean the same thing,
 // each with a suggested canonical tag to merge into. This never merges
 // anything itself — the board's "Clean up tags" UI shows each cluster and
 // lets the user confirm (or change the canonical choice) before merging.
 export async function POST(req: NextRequest) {
-  let body: { tags?: string[] };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  const parsedBody = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status }
+    );
   }
 
-  const tags = Array.isArray(body.tags)
-    ? body.tags.filter((t) => typeof t === "string")
-    : [];
+  const validation = validateClusterTagsInput(parsedBody.value);
+  if (!validation.ok) {
+    return NextResponse.json({ error: validation.error }, { status: 400 });
+  }
+
+  const { tags } = validation.value;
 
   if (tags.length < 2) {
     return NextResponse.json({ clusters: [] });
@@ -26,7 +35,7 @@ export async function POST(req: NextRequest) {
     model = getGeminiModel();
   } catch {
     return NextResponse.json(
-      { error: "AI tag cleanup isn't configured (missing GEMINI_API_KEY)." },
+      { error: "AI tagging is temporarily unavailable. Please try again later." },
       { status: 503 }
     );
   }

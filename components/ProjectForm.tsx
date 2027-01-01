@@ -13,6 +13,13 @@ import {
   splitMultipleProjects,
   type ParsedProjectDraft,
 } from "@/lib/sections";
+import {
+  MAX_PROJECT_FILE_BYTES,
+  MAX_PROJECT_SECTION_LENGTH,
+  MAX_PROJECT_TITLE_LENGTH,
+  MAX_PROJECT_WEEK_LENGTH,
+  validateProjectInput,
+} from "@/lib/input-validation";
 import TagInput from "./TagInput";
 
 export type { ParsedProjectDraft };
@@ -73,6 +80,7 @@ export function ProjectFormBody({
   const [file, setFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState<string | null>(project?.file_name ?? null);
   const [fileParseNote, setFileParseNote] = useState<string | null>(null);
+  const [fileInputError, setFileInputError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -125,10 +133,20 @@ export function ProjectFormBody({
       selected.name.toLowerCase().endsWith(ext)
     );
     if (!isAllowed) {
-      setErrorMsg("Only .md and .txt files are supported.");
+      setFileInputError("Only .md and .txt files are supported.");
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
+    if (selected.size > MAX_PROJECT_FILE_BYTES) {
+      setFileInputError(
+        `Files must be no larger than ${Math.floor(MAX_PROJECT_FILE_BYTES / (1024 * 1024))} MiB.`
+      );
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
+    setFileInputError(null);
     setErrorMsg(null);
 
     const reader = new FileReader();
@@ -170,6 +188,7 @@ export function ProjectFormBody({
     setFile(null);
     setFileName(project?.file_name ?? null);
     setFileParseNote(null);
+    setFileInputError(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -233,50 +252,77 @@ export function ProjectFormBody({
       return;
     }
 
-    setSaving(true);
-    setErrorMsg(null);
-    const supabase = createClient();
-
-    let filePath = project?.file_path ?? null;
-    let savedFileName = project?.file_name ?? null;
-
-    if (file) {
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const path = `${userId}/${Date.now()}-${safeName}`;
-      const { error: uploadError } = await supabase.storage
-        .from("project-files")
-        .upload(path, file, { upsert: false });
-
-      if (uploadError) {
-        setErrorMsg(`File upload failed: ${uploadError.message}`);
-        setSaving(false);
-        return;
-      }
-      filePath = path;
-      savedFileName = file.name;
-    }
-
+    const uploadPath = file
+      ? `${userId}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`
+      : project?.file_path ?? null;
     const payload = {
+      ...(project ? { id: project.id } : {}),
       title: title.trim(),
-      content: composeContent(sections),
       sections,
       tags,
-      file_name: savedFileName,
-      file_path: filePath,
+      file_name: file?.name ?? project?.file_name ?? null,
+      file_path: uploadPath,
     };
-
-    const { error } = project
-      ? await supabase.from("projects").update(payload).eq("id", project.id)
-      : await supabase.from("projects").insert({ ...payload, user_id: userId });
-
-    setSaving(false);
-
-    if (error) {
-      setErrorMsg(error.message);
+    const validation = validateProjectInput(
+      payload,
+      project ? "update" : "create"
+    );
+    if (!validation.ok) {
+      setErrorMsg(validation.error);
       return;
     }
 
-    onSaved();
+    setSaving(true);
+    setErrorMsg(null);
+    let saved = false;
+
+    try {
+      if (file && uploadPath) {
+        const supabase = createClient();
+        const { error: uploadError } = await supabase.storage
+          .from("project-files")
+          .upload(uploadPath, file, {
+            upsert: false,
+            contentType: file.name.toLowerCase().endsWith(".md")
+              ? "text/markdown"
+              : "text/plain",
+          });
+
+        if (uploadError) {
+          setErrorMsg(
+            "Could not upload the file. Check the file type and size, then try again."
+          );
+          return;
+        }
+      }
+
+      const response = await fetch("/api/projects", {
+        method: project ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const responseBody: unknown = await response.json();
+
+      if (!response.ok) {
+        const message =
+          typeof responseBody === "object" &&
+          responseBody !== null &&
+          "error" in responseBody &&
+          typeof responseBody.error === "string"
+            ? responseBody.error
+            : "Could not save the project. Please try again.";
+        setErrorMsg(message);
+        return;
+      }
+
+      saved = true;
+    } catch {
+      setErrorMsg("Could not save the project. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+
+    if (saved) onSaved();
   }
 
   const visibleExisting =
@@ -298,6 +344,7 @@ export function ProjectFormBody({
     <form className="form" onSubmit={handleSubmit}>
       <input
         placeholder="Project title"
+        maxLength={MAX_PROJECT_TITLE_LENGTH}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
       />
@@ -327,6 +374,9 @@ export function ProjectFormBody({
             )}
           </div>
 
+          {fileInputError ? (
+            <p className="errorMsg small">{fileInputError}</p>
+          ) : null}
           {fileParseNote ? <p className="muted small">{fileParseNote}</p> : null}
           {!file && isLegacyOnly ? (
             <p className="muted small">
@@ -340,6 +390,7 @@ export function ProjectFormBody({
             <label className="muted small">Intro / why this project</label>
             <textarea
               className="sectionArea"
+              maxLength={MAX_PROJECT_SECTION_LENGTH}
               placeholder="Why does this project exist? What problem or motivation started it?"
               value={sections.intro}
               onChange={(e) => updateSection("intro", e.target.value)}
@@ -350,6 +401,7 @@ export function ProjectFormBody({
             <label className="muted small">What it is</label>
             <textarea
               className="sectionArea"
+              maxLength={MAX_PROJECT_SECTION_LENGTH}
               placeholder="A short description of what this project actually is."
               value={sections.whatItIs}
               onChange={(e) => updateSection("whatItIs", e.target.value)}
@@ -360,6 +412,7 @@ export function ProjectFormBody({
             <label className="muted small">Exact end deliverables</label>
             <textarea
               className="sectionArea"
+              maxLength={MAX_PROJECT_SECTION_LENGTH}
               placeholder="Exactly what will exist when this is done."
               value={sections.deliverables}
               onChange={(e) => updateSection("deliverables", e.target.value)}
@@ -370,6 +423,7 @@ export function ProjectFormBody({
             <label className="muted small">Future scope</label>
             <textarea
               className="sectionArea"
+              maxLength={MAX_PROJECT_SECTION_LENGTH}
               placeholder="What could be added or extended later."
               value={sections.futureScope}
               onChange={(e) => updateSection("futureScope", e.target.value)}
@@ -380,6 +434,7 @@ export function ProjectFormBody({
             <label className="muted small">Stability</label>
             <textarea
               className="sectionArea"
+              maxLength={MAX_PROJECT_SECTION_LENGTH}
               placeholder="How stable / production-ready is this right now."
               value={sections.stability}
               onChange={(e) => updateSection("stability", e.target.value)}
@@ -426,6 +481,7 @@ export function ProjectFormBody({
                   </div>
                   <textarea
                     className="sectionArea weekArea"
+                    maxLength={MAX_PROJECT_WEEK_LENGTH}
                     placeholder={`Goals for week ${i + 1}`}
                     value={goals}
                     onChange={(e) => updateWeek(i, e.target.value)}
@@ -439,6 +495,7 @@ export function ProjectFormBody({
             <label className="muted small">Any additional info</label>
             <textarea
               className="sectionArea"
+              maxLength={MAX_PROJECT_SECTION_LENGTH}
               placeholder="Anything else worth keeping — links, credentials notes, quirks, decisions, etc."
               value={sections.additionalInfo}
               onChange={(e) => updateSection("additionalInfo", e.target.value)}
