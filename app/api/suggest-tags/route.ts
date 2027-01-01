@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getGeminiModel } from "@/lib/gemini";
+import {
+  MAX_JSON_BODY_BYTES,
+  readJsonBody,
+  validateSuggestTagsInput,
+} from "@/lib/input-validation";
 
 // POST { title, content, existingTags } -> which of the board's existing
 // tags this project probably belongs under, plus any genuinely new tags
@@ -7,18 +12,20 @@ import { getGeminiModel } from "@/lib/gemini";
 // Nothing is ever applied automatically — ProjectForm.tsx shows these as
 // dismissible suggestion chips the user clicks to add.
 export async function POST(req: NextRequest) {
-  let body: { title?: string; content?: string; existingTags?: string[] };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  const parsedBody = await readJsonBody(req, MAX_JSON_BODY_BYTES);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.error },
+      { status: parsedBody.status }
+    );
   }
 
-  const title = typeof body.title === "string" ? body.title : "";
-  const content = typeof body.content === "string" ? body.content : "";
-  const existingTags = Array.isArray(body.existingTags)
-    ? body.existingTags.filter((t) => typeof t === "string")
-    : [];
+  const validation = validateSuggestTagsInput(parsedBody.value);
+  if (!validation.ok) {
+    return NextResponse.json({ error: validation.error }, { status: 400 });
+  }
+
+  const { title, content, existingTags } = validation.value;
 
   if (!title.trim() && !content.trim()) {
     return NextResponse.json(

@@ -1,7 +1,8 @@
 import type { ProjectSections } from "@/lib/types";
+import { MAX_PROJECT_WEEKS } from "./input-validation";
 
 export const MIN_WEEKS = 1;
-export const MAX_WEEKS = 52;
+export const MAX_WEEKS = MAX_PROJECT_WEEKS;
 
 type SectionKey = Exclude<keyof ProjectSections, "weeks">;
 

@@ -42,16 +42,11 @@ check:
     paste into the editor.
 13. Click **Run** (or Ctrl/Cmd+Enter). You should see "Success. No rows returned."
 
-**This one file is genuinely the only SQL you need to run.** It was checked
-line-by-line against the code for this guide: every table (`projects`) and
-every storage bucket (`project-files`) the app actually queries is covered
-by this file's `create table` and its RLS/storage policies, and the file's
-own git history shows it as the single consolidated result of every
-migration this project has gone through — nothing was run against this
-database afterward that isn't already reflected here. If you ever add a new
-feature that touches the database (a new column, a new table), update this
-file to match at the same time, so it never drifts out of sync with reality
-again the way earlier drafts of it did.
+`sql/schema.sql` is the source of truth for the `projects` table and its
+RLS/storage policies. The `project-files` bucket is created separately below;
+the separate migration there sets its server-side upload limits. If you add
+a database feature, update the schema and add a migration when an existing
+project needs to be changed.
 
 This creates the `projects` table — including the `sections` jsonb column
 that holds the structured Intro/What it is/Deliverables/Future
@@ -65,16 +60,34 @@ their own rows.
 14. Left sidebar → **Storage** → **New bucket**.
 15. Name it exactly `project-files` (the code refers to this exact name).
 16. Leave **Public bucket** turned **off** — keep it private. Click **Create bucket**.
+17. In **SQL Editor**, run `sql/migration_input_file_limits.sql`. It sets a
+    server-enforced **10 MiB** file-size limit and allows only
+    `text/markdown` and `text/plain` uploads. It stops with an error if the
+    bucket was not created first.
+18. Verify the bucket is still private and the settings were applied:
+    ```sql
+    select id, public, file_size_limit, allowed_mime_types
+    from storage.buckets
+    where id = 'project-files';
+    ```
+    The result should show `public = false`, `file_size_limit = 10485760`,
+    and the two allowed MIME types.
 
 The storage security policies for this bucket are already included at the
-bottom of the same `sql/schema.sql` you ran in step 13, so nothing else is
-needed here. (Bucket *creation* itself is a Storage-tab action, not SQL —
-that's why it's a separate step from step 13 rather than part of the script.)
+bottom of `sql/schema.sql`. The separate migration above applies the bucket's
+upload size and MIME-type limits after the bucket exists.
+
+Project forms enforce these maximums both in the UI and on the server: 500
+characters for titles, 20,000 characters per regular section, 5,000
+characters per week, 52 weeks, 500 tags per project, and 100 characters per
+tag. AI requests also cap write-up content at 400,000 characters. API JSON
+bodies are limited to 4 MiB. Existing data is not changed by these limits,
+but saving an over-limit project requires shortening it first.
 
 ### Get your Supabase API keys
 
-17. Left sidebar → **Project Settings** (gear icon) → **API**.
-18. Copy the **Project URL** and the **anon public** key. Keep this tab open.
+19. Left sidebar → **Project Settings** (gear icon) → **API**.
+20. Copy the **Project URL** and the **anon public** key. Keep this tab open.
 
 ---
 
@@ -252,6 +265,8 @@ Environment Variables settings isn't enough by itself — trigger a redeploy
   project write-up.
 - `app/api/cluster-tags/route.ts` — calls Gemini to find existing tags that
   likely mean the same thing, powering the tag-cleanup/merge feature.
+- `app/api/projects/route.ts` — validates and saves project form submissions
+  on the server using the signed-in user's Supabase session.
 - `components/ProjectForm.tsx` — the create/edit modal: structured sections,
   file upload, AI tag suggestions. Exports both the modal wrapper and the
   bare form body (`ProjectFormBody`), which `DraftDock` reuses so the two
@@ -268,6 +283,8 @@ Environment Variables settings isn't enough by itself — trigger a redeploy
 - `components/ProjectCard.tsx` — a single project card in the sidebar list.
 - `lib/sections.ts` — parsing/composing logic for the structured sections,
   including the multi-project bundle-splitting logic.
+- `lib/input-validation.ts` — shared runtime validation and request/file
+  size limits used by the project form and API routes.
 - `lib/gemini.ts` — shared Gemini client, server-side only. Check this file
   for the exact model string currently configured — it changes as Google's
   model lineup moves, and this doc doesn't try to hardcode a value that
@@ -288,6 +305,8 @@ Environment Variables settings isn't enough by itself — trigger a redeploy
   committed, and dashboard-only schema changes that never made it into this
   file), so treat any dashboard-only change as unfinished until it's
   reflected here.
+- `sql/migration_input_file_limits.sql` — run after creating the private
+  `project-files` bucket to enforce its upload size and MIME-type limits.
 
 ## Security model, in plain terms
 

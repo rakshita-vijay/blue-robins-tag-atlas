@@ -1,6 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import {
+  MAX_PROJECT_TAG_LENGTH,
+  MAX_PROJECT_TAGS,
+} from "@/lib/input-validation";
 import PagedBubbleGrid from "./PagedBubbleGrid";
 
 // A chip-style tag editor: shows current tags as removable chips, lets you
@@ -19,7 +23,14 @@ export default function TagInput({
 
   function addTag(raw: string) {
     const tag = raw.trim().toLowerCase();
-    if (!tag || tags.includes(tag)) return;
+    if (
+      !tag ||
+      tag.length > MAX_PROJECT_TAG_LENGTH ||
+      tags.includes(tag) ||
+      tags.length >= MAX_PROJECT_TAGS
+    ) {
+      return;
+    }
     onChange([...tags, tag]);
   }
 
@@ -52,9 +63,16 @@ export default function TagInput({
       <input
         placeholder="Type a new tag and press Enter…"
         value={draft}
+        maxLength={MAX_PROJECT_TAG_LENGTH}
+        disabled={tags.length >= MAX_PROJECT_TAGS}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={handleKeyDown}
       />
+      {tags.length >= MAX_PROJECT_TAGS ? (
+        <span className="muted small">
+          Maximum of {MAX_PROJECT_TAGS} tags per project.
+        </span>
+      ) : null}
 
       {unusedSuggestions.length > 0 ? (
         <div className="suggestions">
